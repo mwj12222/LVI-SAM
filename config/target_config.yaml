@@ -1,0 +1,5 @@
+target_type: 'checkerboard'
+targetCols: 5          # 内角点列数
+targetRows: 7          # 内角点行数  
+rowSpacingMeters: 0.035 # 格子大小35mm
+colSpacingMeters: 0.035 # 格子大小35mm

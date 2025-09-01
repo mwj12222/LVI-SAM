@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 2.8.3)
 project(lvi_sam)
 
+set(CMAKE_CXX_STANDARD 14)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 ######################
 ### Cmake flags
 ######################
@@ -128,3 +130,8 @@ add_executable(${PROJECT_NAME}_mapOptmization src/lidar_odometry/mapOptmization.
 add_dependencies(${PROJECT_NAME}_mapOptmization ${catkin_EXPORTED_TARGETS} ${PROJECT_NAME}_generate_messages_cpp)
 target_compile_options(${PROJECT_NAME}_mapOptmization PRIVATE ${OpenMP_CXX_FLAGS})
 target_link_libraries(${PROJECT_NAME}_mapOptmization PRIVATE ${catkin_LIBRARIES} ${PCL_LIBRARIES} ${OpenCV_LIBRARIES} ${OpenMP_CXX_FLAGS} gtsam Boost::timer)
+
+catkin_install_python(PROGRAMS
+  scripts/navsatfix_to_enu_odom.py
+  DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
+)

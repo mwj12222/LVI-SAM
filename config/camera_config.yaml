@@ -1,0 +1,27 @@
+cam0:
+  camera_model: pinhole
+  intrinsics: [483.195537, 483.969031, 312.084002, 244.471729]  # fx, fy, cx, cy
+  distortion_model: radtan
+  distortion_coeffs: [0.057946, -0.036128, 0.003724, -0.006273]  # k1, k2, p1, p2
+  T_cam_imu:  # 初始估计，标定过程中会优化
+    - [1.0, 0.0, 0.0, 0.0]
+    - [0.0, 1.0, 0.0, 0.0] 
+    - [0.0, 0.0, 1.0, 0.0]
+    - [0.0, 0.0, 0.0, 1.0]
+  timeshift_cam_imu: 0.0
+  rostopic: /camera/left/image_raw
+  resolution: [640, 480]
+
+cam1:
+  camera_model: pinhole
+  intrinsics: [480.489878, 482.218166, 313.444364, 239.378008]  # fx, fy, cx, cy
+  distortion_model: radtan
+  distortion_coeffs: [0.081716, -0.098829, 0.001097, -0.003178]  # k1, k2, p1, p2
+  T_cam_imu:  # 右相机相对于IMU的初始估计
+    - [1.0, 0.0, 0.0, -0.063]  # 基线距离约63mm
+    - [0.0, 1.0, 0.0, 0.0] 
+    - [0.0, 0.0, 1.0, 0.0]
+    - [0.0, 0.0, 0.0, 1.0]
+  timeshift_cam_imu: 0.0
+  rostopic: /camera/right/image_raw
+  resolution: [640, 480]

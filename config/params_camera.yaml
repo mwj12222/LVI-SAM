@@ -40,7 +40,7 @@ projection_parameters:
    gamma2: 669.1450614220616
    u0: 377.9459252967363
    v0: 279.63655686698144
-fisheye_mask: "/config/fisheye_mask_720x540.jpg"
+fisheye_mask: ""
 
 #imu parameters       The more accurate parameters you provide, the worse performance
 acc_n: 0.02         # accelerometer measurement noise standard deviation.
@@ -76,7 +76,7 @@ freq: 20                # frequence (Hz) of publish tracking result. At least 10
 F_threshold: 1.0        # ransac threshold (pixel)
 show_track: 1           # publish tracking image as topic
 equalize: 1             # if image is too dark or light, trun on equalize to find enough features
-fisheye: 1              # if using fisheye, trun on it. A circle mask will be loaded to remove edge noisy points
+fisheye: 0
 
 #optimization parameters
 max_solver_time: 0.035   # max solver itration time (ms), to guarantee real time

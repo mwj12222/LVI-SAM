@@ -1,3 +1,4 @@
+#include <gtsam/linear/NoiseModel.h>
 #include "utility.h"
 #include "lvi_sam/cloud_info.h"
 
@@ -15,6 +16,15 @@
 #include <gtsam/inference/Symbol.h>
 
 #include <gtsam/nonlinear/ISAM2.h>
+
+// GNSS-ADD: 头文件
+#include <geometry_msgs/PoseWithCovarianceStamped.h>
+#include <deque>
+
+
+
+
+
 
 using namespace gtsam;
 
@@ -142,6 +152,19 @@ public:
     vector<pair<int, int>> loopIndexQueue;
     vector<gtsam::Pose3> loopPoseQueue;
     vector<gtsam::noiseModel::Diagonal::shared_ptr> loopNoiseQueue;
+    // GNSS-ADD: GNSS因子相关的参数与回调函数声明
+    // (注意: subGPS 和 gpsQueue 已存在，无需重复添加)
+    void gpsHandler(const nav_msgs::Odometry::ConstPtr& gpsMsg);
+
+    bool useGNSSFactor = true;
+    double gnssSyncThreshold = 0.2;
+    double gnssPosNoiseXY = 1.5;
+    double gnssPosNoiseZ = 3.0;
+    Eigen::Vector3d gpsLeverArm = Eigen::Vector3d::Zero();
+  
+
+
+    void addGPSFactor(); // <--- 添加这行，这是 addGPSFactor 函数的声明
 
     mapOptimization()
     {
@@ -156,7 +179,28 @@ public:
         pubPath               = nh.advertise<nav_msgs::Path>          (PROJECT_NAME + "/lidar/mapping/path", 1);
 
         subLaserCloudInfo     = nh.subscribe<lvi_sam::cloud_info>     (PROJECT_NAME + "/lidar/feature/cloud_info", 5, &mapOptimization::laserCloudInfoHandler, this, ros::TransportHints().tcpNoDelay());
-        subGPS                = nh.subscribe<nav_msgs::Odometry>      (gpsTopic,                                   50, &mapOptimization::gpsHandler, this, ros::TransportHints().tcpNoDelay());
+        // =======================================================================
+// GNSS-ADD: 替换原有 subGPS 行，增加完整的参数读取和条件订阅逻辑
+// =======================================================================
+
+// 1. 读取 GNSS 相关参数（与 module_sam.launch 对齐）
+std::string gpsTopic = "/lvi_sam/gnss_odom_enu"; // ★统一口径，并提供一个默认值
+nh.param<std::string>("gpsTopic", gpsTopic, gpsTopic);
+nh.param<bool>("useGNSSFactor",      useGNSSFactor,      true); // 默认开启
+nh.param<double>("gnssSyncThreshold",gnssSyncThreshold,  0.2);
+nh.param<double>("gnssPosNoiseXY",   gnssPosNoiseXY,     1.5);
+nh.param<double>("gnssPosNoiseZ",    gnssPosNoiseZ,      3.0);
+    nh.param<double>("gps.gnssYawAlignDeg", gnssYawAlignDeg, 0.0);
+// 可选：杆臂（ENU,米）。YAML: gpsLeverArm: [ex, ey, ez]
+std::vector<double> lever;
+if (nh.getParam("gpsLeverArm", lever) && lever.size()==3)
+    gpsLeverArm = Eigen::Vector3d(lever[0], lever[1], lever[2]);
+
+// 2. 订阅 GNSS ENU Odometry（仅当开启 GNSS 因子）
+if (useGNSSFactor) {
+    subGPS = nh.subscribe<nav_msgs::Odometry>(gpsTopic, 50,
+                    &mapOptimization::gpsHandler, this, ros::TransportHints().tcpNoDelay());
+}
         subLoopInfo           = nh.subscribe<std_msgs::Float64MultiArray>(PROJECT_NAME + "/vins/loop/match_frame", 5, &mapOptimization::loopHandler, this, ros::TransportHints().tcpNoDelay());
 
         pubHistoryKeyFrames   = nh.advertise<sensor_msgs::PointCloud2>(PROJECT_NAME + "/lidar/mapping/loop_closure_history_cloud", 1);
@@ -238,28 +282,28 @@ public:
             timeLastProcessing = timeLaserInfoCur;
 
             updateInitialGuess();
+            // 用 VINS里程计增量/IMU旋转增量 给位姿初猜(运动先验)
 
             extractSurroundingKeyFrames();
+            // 取近邻关键帧 -> 构建局部地图（通过KD树找到附近的关键帧，将其点云转换到世界坐标系）
 
-            downsampleCurrentScan();
+            downsampleCurrentScan(); 
+            // 本帧角点/面点降采样（对当前帧的角点/面点特征进行体素滤波）
 
-            scan2MapOptimization();
+            scan2MapOptimization(); 
+            // 角/面因子 -> 线性化 -> LM（迭代优化 `transformTobeMapped`）
 
-            saveKeyFramesAndFactor();
+            saveKeyFramesAndFactor(); // Prior/Between/GPS/Loop 加图 + iSAM2
 
-            correctPoses();
+            correctPoses(); // 如果发生回环/GPS修正，则更新所有关键帧的位姿
 
-            publishOdometry();
+            publishOdometry();// 发布最新的里程计信息
 
-            publishFrames();
+            publishFrames();// 发布可视化消息
         }
     }
 
-    void gpsHandler(const nav_msgs::Odometry::ConstPtr& gpsMsg)
-    {
-        std::lock_guard<std::mutex> lock(mtx);
-        gpsQueue.push_back(*gpsMsg);
-    }
+   
 
     void pointAssociateToMap(PointType const * const pi, PointType * const po)
     {
@@ -963,7 +1007,7 @@ public:
         transPointAssociateToMap = trans2Affine3f(transformTobeMapped);
     }
 
-    void cornerOptimization()
+    void cornerOptimization()//点到直线距离残差
     {
         updatePointAssociateToMap();
 
@@ -1382,83 +1426,10 @@ public:
         }
     }
 
-    void addGPSFactor()
-    {
-        if (gpsQueue.empty())
-            return;
 
-        // wait for system initialized and settles down
-        if (cloudKeyPoses3D->points.empty())
-            return;
-        else if (pointDistance(cloudKeyPoses3D->front(), cloudKeyPoses3D->back()) < 5.0)
-                return;
+    
+   
 
-        // pose covariance small, no need to correct
-        if (poseCovariance(3,3) < poseCovThreshold && poseCovariance(4,4) < poseCovThreshold)
-            return;
-
-        // last gps position
-        static PointType lastGPSPoint;
-
-        while (!gpsQueue.empty())
-        {
-            if (gpsQueue.front().header.stamp.toSec() < timeLaserInfoCur - 0.2)
-            {
-                // message too old
-                gpsQueue.pop_front();
-            }
-            else if (gpsQueue.front().header.stamp.toSec() > timeLaserInfoCur + 0.2)
-            {
-                // message too new
-                break;
-            }
-            else
-            {
-                nav_msgs::Odometry thisGPS = gpsQueue.front();
-                gpsQueue.pop_front();
-
-                // GPS too noisy, skip
-                float noise_x = thisGPS.pose.covariance[0];
-                float noise_y = thisGPS.pose.covariance[7];
-                float noise_z = thisGPS.pose.covariance[14];
-                if (noise_x > gpsCovThreshold || noise_y > gpsCovThreshold)
-                    continue;
-
-                float gps_x = thisGPS.pose.pose.position.x;
-                float gps_y = thisGPS.pose.pose.position.y;
-                float gps_z = thisGPS.pose.pose.position.z;
-                if (!useGpsElevation)
-                {
-                    gps_z = transformTobeMapped[5];
-                    noise_z = 0.01;
-                }
-
-                // GPS not properly initialized (0,0,0)
-                if (abs(gps_x) < 1e-6 && abs(gps_y) < 1e-6)
-                    continue;
-
-                // Add GPS every a few meters
-                PointType curGPSPoint;
-                curGPSPoint.x = gps_x;
-                curGPSPoint.y = gps_y;
-                curGPSPoint.z = gps_z;
-                if (pointDistance(curGPSPoint, lastGPSPoint) < 5.0)
-                    continue;
-                else
-                    lastGPSPoint = curGPSPoint;
-
-                gtsam::Vector Vector3(3);
-                Vector3 << max(noise_x, 1.0f), max(noise_y, 1.0f), max(noise_z, 1.0f);
-                noiseModel::Diagonal::shared_ptr gps_noise = noiseModel::Diagonal::Variances(Vector3);
-                gtsam::GPSFactor gps_factor(cloudKeyPoses3D->size(), gtsam::Point3(gps_x, gps_y, gps_z), gps_noise);
-                gtSAMgraph.add(gps_factor);
-
-                aLoopIsClosed = true;
-
-                break;
-            }
-        }
-    }
 
     void addLoopFactor()
     {
@@ -1489,7 +1460,7 @@ public:
         addOdomFactor();
 
         // gps factor
-        // addGPSFactor();
+        addGPSFactor();
 
         // loop factor
         addLoopFactor();
@@ -1661,6 +1632,77 @@ public:
         }
     }
 };
+
+
+
+
+
+
+ void mapOptimization::gpsHandler(const nav_msgs::Odometry::ConstPtr& msg)//接受gps节点信息
+{
+    gpsQueue.push_back(*msg);
+    while (gpsQueue.size() > 1000) gpsQueue.pop_front();
+}
+
+    void mapOptimization::addGPSFactor()
+{
+    if (!useGNSSFactor) return;
+    if (gpsQueue.empty()) return;
+    if (cloudKeyPoses6D->empty()) return;
+
+    const double keyTime = cloudKeyPoses6D->back().time;
+
+    // 1) 选时间最近的 GNSS
+    nav_msgs::Odometry best;
+    double bestdt = 1e9;
+    for (const auto& m : gpsQueue) {
+        const double dt = std::fabs(m.header.stamp.toSec() - keyTime);
+        if (dt < bestdt) { bestdt = dt; best = m; }
+    }
+    if (bestdt > gnssSyncThreshold) return;
+
+   // ---------- 坐标对齐 ----------
+double ya = gnssYawAlignDeg * M_PI / 180.0; // param: deg
+double ce = cos(ya), se = sin(ya);
+Eigen::Vector3d p_gnss(best.pose.pose.position.x,
+                       best.pose.pose.position.y,
+                       best.pose.pose.position.z);
+// ENU -> odom 旋转（只在平面转）
+Eigen::Vector3d p_aligned(ce*p_gnss.x() - se*p_gnss.y(),
+                          se*p_gnss.x() + ce*p_gnss.y(),
+                          p_gnss.z());
+
+// ---------- 杆臂补偿（body->world） ----------
+Eigen::Matrix3d R_wb = (Rot3::RzRyRx(transformTobeMapped[0],
+                                      transformTobeMapped[1],
+                                      transformTobeMapped[2])).matrix();
+// lever_b: gnss->imu (body frame)
+Eigen::Vector3d p_body_world = p_aligned - R_wb * gpsLeverArm;
+
+// ---------- 方差与鲁棒核 ----------
+double sx = std::max(gnssPosNoiseXY, std::sqrt(std::max(1e-12, best.pose.covariance[0])));
+double sy = std::max(gnssPosNoiseXY, std::sqrt(std::max(1e-12, best.pose.covariance[7])));
+double sz = std::max(gnssPosNoiseZ,  std::sqrt(std::max(1e-12, best.pose.covariance[14])));
+auto base = noiseModel::Diagonal::Sigmas((Vector(3) << sx, sy, sz).finished());
+auto gpsNoise = noiseModel::Robust::Create(noiseModel::mEstimator::Huber::Create(1.345), base);
+
+// ---------- 预筛（位置门限） ----------
+Point3 t_est = trans2gtsamPose(transformTobeMapped).translation();
+Eigen::Vector3d p_est(t_est.x(), t_est.y(), t_est.z());
+if ((p_est - p_body_world).head<2>().norm() > 10.0) { // 10m gate，可调
+  ROS_WARN_STREAM_THROTTLE(1.0, "[GPS] rejected by gate");
+  return;
+}
+
+// ---------- 加因子在“新节点” ----------
+int k = static_cast<int>(cloudKeyPoses3D->size());
+gtSAMgraph.add(GPSFactor(X(k), Point3(p_body_world.x(), p_body_world.y(), p_body_world.z()), gpsNoise));
+
+    // 5) 清理过旧 GNSS（可选）
+    while (!gpsQueue.empty() && gpsQueue.front().header.stamp.toSec() < keyTime - 5.0)
+        gpsQueue.pop_front();
+}
+
 
 
 int main(int argc, char** argv)

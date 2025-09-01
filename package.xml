@@ -1,44 +1,75 @@
 <?xml version="1.0"?>
-<package>
+<package format="2">
   <name>lvi_sam</name>
-  <version>0.0.0</version>
-  <description>A package</description>
+  <version>0.0.1</version>
+  <description>LVI-SAM with optional GNSS factor.</description>
   <maintainer email="shant@mit.com">lalala</maintainer>
   <author>Tixiao Shan</author>
   <license>BSD-3</license>
 
-
   <buildtool_depend>catkin</buildtool_depend>
 
-  <build_depend>roscpp</build_depend>
-  <run_depend>roscpp</run_depend>
-  <build_depend>rospy</build_depend>
-  <run_depend>rospy</run_depend>
-  
-  <build_depend>tf</build_depend>
-  <run_depend>tf</run_depend>
+  <!-- Core ROS -->
+  <depend>roscpp</depend>
+  <depend>rospy</depend>
+  <depend>roslib</depend>
+  <depend>std_msgs</depend>
+  <depend>sensor_msgs</depend>
+  <depend>geometry_msgs</depend>
+  <depend>nav_msgs</depend>
 
-  <build_depend>cv_bridge</build_depend>
-  <run_depend>cv_bridge</run_depend>
+  <!-- TF（同时保留 tf & tf2） -->
+  <depend>tf</depend>
+  <depend>tf2_ros</depend>
+  <depend>tf2_eigen</depend>
+  <depend>tf2_geometry_msgs</depend>
 
-  <build_depend>pcl_conversions</build_depend>
-  <run_depend>pcl_conversions</run_depend>
+  <!-- 图像 / 传输 -->
+  <depend>cv_bridge</depend>
+  <depend>image_transport</depend>
 
-  <build_depend>std_msgs</build_depend>
-  <run_depend>std_msgs</run_depend>
-  <build_depend>sensor_msgs</build_depend>
-  <run_depend>sensor_msgs</run_depend>
-  <build_depend>geometry_msgs</build_depend>
-  <run_depend>geometry_msgs</run_depend>
-  <build_depend>nav_msgs</build_depend>
-  <run_depend>nav_msgs</run_depend>
+  <!-- PCL / ROS接口 -->
+  <depend>pcl_conversions</depend>
+  <depend>pcl_ros</depend>
 
+  <!-- 常用工具 -->
+  <depend>message_filters</depend>
+  <exec_depend>topic_tools</exec_depend>
+
+  <!-- 自定义消息（cloud_info.msg） -->
   <build_depend>message_generation</build_depend>
-  <run_depend>message_generation</run_depend>
-  <build_depend>message_runtime</build_depend>
-  <run_depend>message_runtime</run_depend>
+  <exec_depend>message_runtime</exec_depend>
 
-  <build_depend>GTSAM</build_depend>
-  <run_depend>GTSAM</run_depend>
+  <!-- 第三方库（由 rosdep 安装系统包） -->
+  <build_depend>libeigen3-dev</build_depend>
+  <exec_depend>libeigen3-dev</exec_depend>
 
+  <build_depend>libopencv-dev</build_depend>
+  <exec_depend>libopencv-dev</exec_depend>
+
+  <build_depend>libpcl-dev</build_depend>
+  <exec_depend>libpcl-dev</exec_depend>
+
+  <build_depend>libceres-dev</build_depend>
+  <exec_depend>libceres-dev</exec_depend>
+
+  <build_depend>libgtsam-dev</build_depend>
+  <exec_depend>libgtsam-dev</exec_depend>
+
+  <!-- GNSS / 地理库 -->
+  <build_depend>libgeographic-dev</build_depend>
+  <exec_depend>libgeographic-dev</exec_depend>
+  <depend>geographic_msgs</depend>
+
+  <!-- Boost（按 CMake 组件精确列出） -->
+  <build_depend>libboost-system-dev</build_depend>
+  <exec_depend>libboost-system-dev</exec_depend>
+  <build_depend>libboost-filesystem-dev</build_depend>
+  <exec_depend>libboost-filesystem-dev</exec_depend>
+  <build_depend>libboost-program-options-dev</build_depend>
+  <exec_depend>libboost-program-options-dev</exec_depend>
+  <build_depend>libboost-timer-dev</build_depend>
+  <exec_depend>libboost-timer-dev</exec_depend>
+
+  <export/>
 </package>
